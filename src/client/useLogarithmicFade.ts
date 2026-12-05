@@ -6,6 +6,12 @@ export const FADE_DURATION_MS = 240
 export const FADE_TAIL_SIZE = 24
 export const FADE_MAX_TAIL_SIZE = 160
 export const FADE_MIN_OPACITY = 0
+/**
+ * Grace period after a reply settles before its fade controller is released.
+ * Long enough for the last tail to finish its 240ms curve even on a stalled
+ * frame; a settled record then has nothing left to paint.
+ */
+export const FADE_SETTLE_DISPOSE_MS = FADE_DURATION_MS + 160
 const FADE_STEPS = 32
 const PREFIX = 'dsh-smooth-stream-log-fade-'
 const COLOR_PROPERTY = '--dsh-smooth-stream-fade-color'
@@ -656,8 +662,15 @@ export function useLogarithmicFade(
 ): void {
   const controller = useRef<LogarithmicFadeController | null>(null)
   const committed = useRef(false)
+  const idleDisposeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearIdleDispose = (): void => {
+    if (idleDisposeTimer.current === null) return
+    clearTimeout(idleDisposeTimer.current)
+    idleDisposeTimer.current = null
+  }
   useLayoutEffect(() => {
     return () => {
+      clearIdleDispose()
       controller.current?.dispose()
       controller.current = null
     }
@@ -671,6 +684,7 @@ export function useLogarithmicFade(
     if (!enabled) {
       // "Fade off" must cost nothing: no observer, no reconcile, no rAF seat,
       // no leftover scope class or colour property.
+      clearIdleDispose()
       if (controller.current !== null) {
         controller.current.dispose()
         controller.current = null
@@ -678,13 +692,26 @@ export function useLogarithmicFade(
       committed.current = true
       return
     }
-    // Settled history allocates neither observers nor highlight buckets.
+    if (active) clearIdleDispose()
+    // A freshly settling reply keeps its controller until the tail drains.
     if (controller.current === null && root !== null && active) {
       controller.current = LogarithmicFadeController.create(root)
       // Enabling midway through a message must not replay readable text.
       if (committed.current) controller.current?.update(false, false)
     }
     controller.current?.update(enabled, active, speedCpsRef?.current, paused)
+    // Settled history must not keep an observer, a text-node table, or the
+    // previous reply string for the rest of the session. Long sessions used to
+    // accumulate one of these per completed answer; release the controller
+    // once its tail can no longer paint and let a later activation build a
+    // fresh one.
+    if (!active && controller.current !== null && idleDisposeTimer.current === null) {
+      idleDisposeTimer.current = setTimeout(() => {
+        idleDisposeTimer.current = null
+        controller.current?.dispose()
+        controller.current = null
+      }, FADE_SETTLE_DISPOSE_MS)
+    }
     committed.current = true
   })
 }
