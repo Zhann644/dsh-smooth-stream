@@ -115,15 +115,32 @@ function tryServiceChannel(
     if (typeof release !== 'function') return undefined
     return () => { void (release as () => unknown)() }
   } catch (error) {
-    // A kernel that cannot resolve `webServer` inside the service throws here;
-    // the direct route below keeps the card reachable on that kernel.
-    console.warn(
-      `[dsh-smooth-stream] connection.rpc.handle() could not mount ${channel}; `
-      + 'falling back to a directly registered route',
-      error,
-    )
+    if (!isKernelChannelGap(error)) {
+      console.warn(
+        `[dsh-smooth-stream] connection.rpc.handle() could not mount ${channel}; `
+        + 'falling back to a directly registered route',
+        error,
+      )
+    }
     return undefined
   }
+}
+
+/**
+ * Whether a failed `connection.rpc.handle()` is the known kernel limitation
+ * rather than a real registration failure.
+ *
+ * Some kernel generations — `dsh` 0.2.2-rc.1 among them — build the service
+ * from a fiber that never injects `webServer`, then read it through the
+ * service's definition Context. Every caller therefore sees the same error no
+ * matter what it injected; the fenced direct route is the intended
+ * replacement. Reporting it as an error would only repeat that kernel gap on
+ * every boot.
+ * @param error - the value thrown by the service call.
+ */
+function isKernelChannelGap(error: unknown): boolean {
+  return error instanceof Error
+    && error.message.includes('cannot get property "webServer" without inject')
 }
 
 /**
