@@ -3408,6 +3408,25 @@ describe('client plugin lifecycle', () => {
     await vi.waitFor(() => expect(container.querySelector('strong')?.textContent).toBe('hello'))
   })
 
+  it('keeps the kernel quote-source flag on a settled answer but not mid-stream', async () => {
+    const settled = await renderRegisteredView(assistantProps('settled', [
+      { kind: 'text', text: '**hello**' },
+    ]))
+    await vi.waitFor(() => expect(settled.querySelector('strong')?.textContent).toBe('hello'))
+    // `dsh-message-quotes` only surfaces its button inside a
+    // `[data-text-interaction-source]` subtree, and the takeover now renders
+    // that markdown itself (issue #50).
+    expect(settled.querySelector('[data-text-interaction-source]')).not.toBeNull()
+
+    const running = await renderRegisteredView(assistantProps('running', [
+      { kind: 'text', text: 'hello' },
+    ]))
+    expect(running.querySelector(`.${css.follow}`)).not.toBeNull()
+    // The reveal still owns the text: a half-streamed sentence must not be
+    // admitted as a quote source.
+    expect(running.querySelector('[data-text-interaction-source]')).toBeNull()
+  })
+
   it('fails loudly on a malformed boot global', async () => {
     ;(globalThis as Record<string, unknown>)[STREAM_BOOT_GLOBAL] = { mode: 'diagonal' }
     await expect(renderRegisteredView(assistantProps('running', [

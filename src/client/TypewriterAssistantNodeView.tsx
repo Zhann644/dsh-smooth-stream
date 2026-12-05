@@ -529,6 +529,14 @@ function AnimatedMarkdownText({
         streaming={live}
         labels={labels}
         fileMentions={live ? undefined : fileMentions}
+        // The kernel only admits a selection as a quote source on a settled
+        // answer (`data-text-interaction-source`), and that flag is what lets
+        // `dsh-message-quotes` show its "quote text" button. The takeover
+        // renders the markdown itself, so it must carry the same flag or the
+        // native affordance disappears for every assistant reply (issue #50).
+        // Keep it off while the reveal still owns the text so a half-streamed
+        // sentence can never be quoted.
+        textInteractionSource={!live}
       />
     </div>
   )
